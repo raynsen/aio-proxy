@@ -66,6 +66,29 @@ export function resolveAggregatedLimit(model: ResolvedModel, field: keyof ModelL
     );
     return value === undefined ? [] : [value];
   });
+  // When no source supplies the requested limit field, fall back to the
+  // context window for input specifically. Upstream providers (e.g. opencode-go)
+  // expose limit.context and limit.output but omit limit.input, leaving
+  // max_input_tokens null and causing downstream clients to use a generic
+  // fallback window (e.g. 512K) instead of the model's real capacity.
+  if (values.length === 0 && field === 'input') {
+    const contextValues = model.candidates.flatMap((candidate) => {
+      const value = [
+        candidate.configMetadata?.limit?.context,
+        candidate.upstreamMetadata?.limit?.context,
+        model.fallbackMetadata?.limit?.context,
+      ].find(
+        (candidate): candidate is number =>
+          typeof candidate === 'number' && Number.isSafeInteger(candidate) && candidate > 0,
+      );
+      return value === undefined ? [] : [value];
+    });
+    if (contextValues.length > 0) {
+      return model.aggregation === ModelContextAggregation.Max
+        ? Math.max(...contextValues)
+        : Math.min(...contextValues);
+    }
+  }
   if (values.length === 0) return undefined;
   return model.aggregation === ModelContextAggregation.Max ? Math.max(...values) : Math.min(...values);
 }

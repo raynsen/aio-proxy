@@ -413,3 +413,58 @@ test('capability resolution preserves false and replaces arrays wholesale', asyn
   expect(capabilities?.modalities?.input).toEqual([]);
   expect(capabilities?.reasoningOptions).toEqual([{ type: 'effort', values: ['low', 'high'] }]);
 });
+
+test('falls back to context when input limit is missing from all sources', async () => {
+  await seedCatalog({});
+  const provider = slugProvider('p1', 'shared', 'up-stream');
+  const models = {
+    shared: {
+      providers: {
+        p1: { limit: { context: 1_000_000, output: 384_000 } },
+      },
+    },
+  };
+
+  const resolved = (await resolveEnabledModels(fakeState([provider], ModelContextAggregation.Min, models)))[0]!;
+
+  expect(resolveAggregatedLimit(resolved, 'context')).toBe(1_000_000);
+  expect(resolveAggregatedLimit(resolved, 'output')).toBe(384_000);
+  expect(resolveAggregatedLimit(resolved, 'input')).toBe(1_000_000);
+});
+
+test('does not fall back to context for non-input fields', async () => {
+  await seedCatalog({});
+  const provider = slugProvider('p1', 'shared', 'up-stream');
+  const models = {
+    shared: {
+      providers: {
+        p1: { limit: { input: 500_000, output: 64_000 } },
+      },
+    },
+  };
+
+  const resolved = (await resolveEnabledModels(fakeState([provider], ModelContextAggregation.Min, models)))[0]!;
+
+  expect(resolveAggregatedLimit(resolved, 'input')).toBe(500_000);
+  expect(resolveAggregatedLimit(resolved, 'context')).toBeUndefined();
+  expect(resolveAggregatedLimit(resolved, 'output')).toBe(64_000);
+});
+
+test('falls back to context for input across multiple candidates with min aggregation', async () => {
+  await seedCatalog({});
+  const first = slugProvider('p1', 'shared', 'up-first');
+  const second = slugProvider('p2', 'shared', 'up-second');
+  const models = {
+    shared: {
+      providers: {
+        p1: { limit: { context: 1_000_000, output: 384_000 } },
+        p2: { limit: { context: 512_000, output: 128_000 } },
+      },
+    },
+  };
+
+  const resolved = (await resolveEnabledModels(fakeState([first, second], ModelContextAggregation.Min, models)))[0]!;
+
+  expect(resolveAggregatedLimit(resolved, 'context')).toBe(512_000);
+  expect(resolveAggregatedLimit(resolved, 'input')).toBe(512_000);
+});
